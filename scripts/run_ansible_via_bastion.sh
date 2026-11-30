@@ -117,16 +117,43 @@ echo "  ✓ Both sessions are ACTIVE. Waiting for key propagation (8s)..."
 sleep 8
 
 echo "[3/4] Establishing local SSH tunnels in background..."
-ssh -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -i "$SSH_KEY_PRIV" -N -L "$PORT_AMD:10.0.0.160:22" -p 22 "$SESSION_AMD_ID@host.bastion.us-ashburn-1.oci.oraclecloud.com" &
-TUNNEL_AMD_PID=$!
+start_tunnel() {
+    local port="$1"
+    local target_ip="$2"
+    local session_id="$3"
+    local pid_var="$4"
+    local pid=""
 
-ssh -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -i "$SSH_KEY_PRIV" -N -L "$PORT_ARM:10.0.0.200:22" -p 22 "$SESSION_ARM_ID@host.bastion.us-ashburn-1.oci.oraclecloud.com" &
-TUNNEL_ARM_PID=$!
+    for attempt in 1 2 3; do
+        ssh -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+            -i "$SSH_KEY_PRIV" -N -L "$port:$target_ip:22" -p 22 "$session_id@host.bastion.us-ashburn-1.oci.oraclecloud.com" &
+        pid=$!
 
-sleep 3
-echo "  ✓ Local SSH tunnels established."
+        for _ in $(seq 1 20); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+                break
+            fi
+            if (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
+                eval "$pid_var=$pid"
+                return 0
+            fi
+            sleep 1
+        done
+
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        echo "  ⚠️ Tunnel for $target_ip attempt $attempt did not bind port $port; retrying..."
+        sleep 3
+    done
+
+    echo "❌ Failed to establish SSH tunnel for $target_ip on port $port."
+    return 1
+}
+
+start_tunnel "$PORT_AMD" "10.0.0.160" "$SESSION_AMD_ID" TUNNEL_AMD_PID
+start_tunnel "$PORT_ARM" "10.0.0.200" "$SESSION_ARM_ID" TUNNEL_ARM_PID
+echo "  ✓ Local SSH tunnels established and listening."
 
 echo "[4/4] Executing Ansible playbook through Bastion bridge..."
 echo "------------------------------------------------------------------"
