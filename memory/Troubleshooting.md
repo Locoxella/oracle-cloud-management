@@ -36,7 +36,7 @@ This file documents the errors encountered while managing Oracle Cloud resources
     retries: 3
   ```
 
-## 5. Maintenance of Gitea Actions Runner (`act_runner`)
+## 5. Maintenance of Gitea Actions Runner (`gitea/runner`)
 
 - **Issue:** Workflows fail with `Cannot find: node in PATH`.
 - **Root Cause:** By default, if `GITEA_RUNNER_LABELS` maps `self-hosted:host` or `ubuntu-latest:host`, jobs attempt to run on the host VM directly, where Node.js or required CLI binaries might be missing.
@@ -48,5 +48,5 @@ This file documents the errors encountered while managing Oracle Cloud resources
     -e GITEA_RUNNER_REGISTRATION_TOKEN=<TOKEN> \
     -e GITEA_RUNNER_NAME=atlas-node-runner \
     -e GITEA_RUNNER_LABELS="ubuntu-latest:docker://node:18-bullseye,ubuntu-22.04:docker://node:18-bullseye,self-hosted:docker://node:18-bullseye" \
-    gitea/act_runner:nightly
+    gitea/runner:latest
   ```

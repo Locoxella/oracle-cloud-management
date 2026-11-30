@@ -24,7 +24,7 @@ services:
       start_period: 30s
 
   runner:
-    image: gitea/act_runner:latest
+    image: gitea/runner:latest
     container_name: gitea-runner
     restart: always
     environment:
