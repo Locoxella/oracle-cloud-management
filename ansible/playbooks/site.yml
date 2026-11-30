@@ -21,6 +21,34 @@
         dest: /opt/stacks/gitea/compose.reference.yaml
         mode: "0644"
 
+    - name: Load pinned Gitea & Runner images from repository compose
+      ansible.builtin.set_fact:
+        git_stack_compose: "{{ lookup('file', playbook_dir + '/../../bootstrap/stacks/git/compose.yaml') | from_yaml }}"
+
+    - name: Synchronize pinned Gitea image in live compose
+      ansible.builtin.replace:
+        path: /opt/stacks/gitea/compose.yaml
+        regexp: '^(\s*image:\s*)gitea/gitea:.*$'
+        replace: '\g<1>{{ git_stack_compose.services.server.image }}'
+      register: gitea_image_sync
+
+    - name: Pull and restart Gitea when image tag changes
+      ansible.builtin.shell: docker compose -f /opt/stacks/gitea/compose.yaml pull && docker compose -f /opt/stacks/gitea/compose.yaml up -d
+      when: gitea_image_sync.changed and not ansible_check_mode
+      changed_when: true
+
+    - name: Synchronize pinned Gitea Runner image in live compose
+      ansible.builtin.replace:
+        path: /opt/stacks/git-runner/compose.yaml
+        regexp: '^(\s*image:\s*)gitea/(act_runner|runner):.*$'
+        replace: '\g<1>{{ git_stack_compose.services.runner.image }}'
+      register: runner_image_sync
+
+    - name: Pull and restart Gitea Runner when image tag changes
+      ansible.builtin.shell: docker compose -f /opt/stacks/git-runner/compose.yaml pull && docker compose -f /opt/stacks/git-runner/compose.yaml up -d
+      when: runner_image_sync.changed and not ansible_check_mode
+      changed_when: true
+
     - name: Synchronize Network Compose stack definition on ARM
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../../bootstrap/stacks/network/compose.arm.yaml"
