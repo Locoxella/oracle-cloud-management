@@ -1,6 +1,6 @@
 services:
   server:
-    image: gitea/gitea:latest
+    image: gitea/gitea:28.1.0
     container_name: aether-git-seed
     restart: always
     environment:
@@ -24,7 +24,7 @@ services:
       start_period: 30s
 
   runner:
-    image: gitea/act_runner:latest
+    image: gitea/runner:6.1.0
     container_name: gitea-runner
     restart: always
     environment:
