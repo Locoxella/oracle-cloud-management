@@ -59,6 +59,26 @@
       ansible.builtin.command: docker compose -f /opt/stacks/network/compose.yaml up -d --remove-orphans
       changed_when: true
 
+    - name: Allow Dockge (5001/tcp) from OCI VCN and Docker bridges on ARM
+      ansible.builtin.iptables:
+        chain: INPUT
+        action: insert
+        rule_num: 1
+        source: "{{ item }}"
+        protocol: tcp
+        destination_port: "5001"
+        jump: ACCEPT
+        comment: "Allow Dockge from VCN and Docker bridges"
+      loop:
+        - "10.0.0.0/16"
+        - "172.16.0.0/12"
+      register: arm_dockge_fw
+
+    - name: Persist iptables rules on ARM when updated
+      ansible.builtin.shell: netfilter-persistent save 2>/dev/null || iptables-save > /etc/iptables/rules.v4
+      when: arm_dockge_fw.changed and not ansible_check_mode
+      changed_when: true
+
 - name: Converge OCI AMD Node (Atlas-Node-01)
   hosts: atlas_amd
   become: true
@@ -124,6 +144,26 @@
         name: gitea-firewall-sync.timer
         enabled: true
         state: started
+
+    - name: Allow Dockge (5001/tcp) from OCI VCN and Docker bridges on AMD
+      ansible.builtin.iptables:
+        chain: INPUT
+        action: insert
+        rule_num: 1
+        source: "{{ item }}"
+        protocol: tcp
+        destination_port: "5001"
+        jump: ACCEPT
+        comment: "Allow Dockge from VCN and Docker bridges"
+      loop:
+        - "10.0.0.0/16"
+        - "172.16.0.0/12"
+      register: amd_dockge_fw
+
+    - name: Persist iptables rules on AMD when updated
+      ansible.builtin.shell: netfilter-persistent save 2>/dev/null || iptables-save > /etc/iptables/rules.v4
+      when: amd_dockge_fw.changed and not ansible_check_mode
+      changed_when: true
 
 - name: Converge Homelab Raspberry Pi 4 Node
   hosts: raspberry_pi
