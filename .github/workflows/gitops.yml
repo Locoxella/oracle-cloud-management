@@ -98,24 +98,38 @@ jobs:
             PREV_COMMIT="HEAD~1"
           fi
 
-          CHANGED_FILES=$(git diff --name-only "$PREV_COMMIT" HEAD || true)
-          echo "Files changed since $PREV_COMMIT:"
-          echo "$CHANGED_FILES"
-
-          if echo "$CHANGED_FILES" | grep -qE '^infrastructure/'; then
-            echo "tofu=true" >> "$GITHUB_OUTPUT"
-            echo "  ✓ OpenTofu changes detected"
-          else
-            echo "tofu=false" >> "$GITHUB_OUTPUT"
-            echo "  ⚪ No OpenTofu changes detected"
+          TOFU_BASE="${{ vars.LAST_APPLIED_TOFU_SHA }}"
+          if [[ -z "$TOFU_BASE" ]] || ! git cat-file -e "${TOFU_BASE}^{commit}" 2>/dev/null; then
+            TOFU_BASE="$PREV_COMMIT"
           fi
 
-          if echo "$CHANGED_FILES" | grep -qE '^(ansible/|bootstrap/)'; then
+          ANSIBLE_BASE="${{ vars.LAST_APPLIED_ANSIBLE_SHA }}"
+          if [[ -z "$ANSIBLE_BASE" ]] || ! git cat-file -e "${ANSIBLE_BASE}^{commit}" 2>/dev/null; then
+            ANSIBLE_BASE="$PREV_COMMIT"
+          fi
+
+          TOFU_FILES=$(git diff --name-only "$TOFU_BASE" HEAD || true)
+          echo "OpenTofu diff base ($TOFU_BASE..HEAD):"
+          echo "$TOFU_FILES"
+
+          if echo "$TOFU_FILES" | grep -qE '^infrastructure/'; then
+            echo "tofu=true" >> "$GITHUB_OUTPUT"
+            echo "  ✓ OpenTofu changes detected since $TOFU_BASE"
+          else
+            echo "tofu=false" >> "$GITHUB_OUTPUT"
+            echo "  ⚪ No OpenTofu changes detected since $TOFU_BASE"
+          fi
+
+          ANSIBLE_FILES=$(git diff --name-only "$ANSIBLE_BASE" HEAD || true)
+          echo "Ansible/Bootstrap diff base ($ANSIBLE_BASE..HEAD):"
+          echo "$ANSIBLE_FILES"
+
+          if echo "$ANSIBLE_FILES" | grep -qE '^(ansible/|bootstrap/)'; then
             echo "ansible=true" >> "$GITHUB_OUTPUT"
-            echo "  ✓ Ansible / Bootstrap changes detected"
+            echo "  ✓ Ansible / Bootstrap changes detected since $ANSIBLE_BASE"
           else
             echo "ansible=false" >> "$GITHUB_OUTPUT"
-            echo "  ⚪ No Ansible changes detected"
+            echo "  ⚪ No Ansible changes detected since $ANSIBLE_BASE"
           fi
 
       - name: Set up Python
@@ -198,6 +212,28 @@ jobs:
         run: |
           chmod +x scripts/verify_infra.sh
           ./scripts/verify_infra.sh --live
+
+      - name: Generate App Token for Applied SHA Recording
+        id: app-token
+        if: steps.filter.outputs.tofu == 'true' || steps.filter.outputs.ansible == 'true'
+        uses: actions/create-github-app-token@v3.3.0
+        with:
+          client-id: ${{ secrets.APPLICATION_ID }}
+          private-key: ${{ secrets.APPLICATION_PRIVATE_KEY }}
+
+      - name: Record Last Applied Component SHAs
+        if: steps.filter.outputs.tofu == 'true' || steps.filter.outputs.ansible == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ steps.filter.outputs.tofu }}" == "true" ]]; then
+            gh variable set LAST_APPLIED_TOFU_SHA -R "${{ github.repository }}" --body "${{ github.sha }}" || \
+              echo "::warning::Could not update LAST_APPLIED_TOFU_SHA repository variable."
+          fi
+          if [[ "${{ steps.filter.outputs.ansible }}" == "true" ]]; then
+            gh variable set LAST_APPLIED_ANSIBLE_SHA -R "${{ github.repository }}" --body "${{ github.sha }}" || \
+              echo "::warning::Could not update LAST_APPLIED_ANSIBLE_SHA repository variable."
+          fi
 
       - name: Persist Updated OpenTofu State to Object Storage
         if: always() && steps.filter.outputs.tofu == 'true'
